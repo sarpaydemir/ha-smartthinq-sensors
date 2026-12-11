@@ -13,6 +13,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import ssl
 import sys
 from typing import Any
@@ -275,6 +276,34 @@ class CoreAsync:
             return xmltodict.parse(resp_text)
         except Exception:
             raise exc.InvalidResponseError(resp_text) from None
+
+    async def _emp_signature(self, login_base_url: str, message: str) -> str:
+        """Ask LG's SPX signature service to sign an EMP OAuth request.
+
+        `message` is the request path and query, a newline, then the lgemp-x-date value.
+        The service answers with the Base64 HMAC-SHA1 signature as plain text.
+        """
+        query = urlencode(
+            {
+                "kind": "oauth2",
+                "timestamp": message,
+                "key_name": "OAUTH_SECRETKEY",
+                "sever_type": "OP",
+            }
+        )
+        url = urljoin(login_base_url, f"signature?{query}")
+        async with self._get_session().get(
+            url=url,
+            headers={"Accept": "text/plain, */*"},
+            timeout=self._timeout,
+            raise_for_status=False,
+        ) as resp:
+            body = (await resp.text()).strip()
+            status = resp.status
+        if status != 200 or not re.fullmatch(r"[A-Za-z0-9+/]{16,128}={0,2}", body):
+            _LOGGER.error("auth_user_login - signature service answered %s: %s", status, body[:200])
+            raise exc.AuthenticationError("LG signature service returned an unexpected response")
+        return body
 
     @staticmethod
     def _oauth2_signature(message: str, secret: str) -> str:
@@ -629,21 +658,6 @@ class CoreAsync:
 
         account = account_data["account"]
 
-        # dynamic get secret key for emp signature
-        emp_search_key_url = urljoin(
-            login_base_url, "searchKey?key_name=OAUTH_SECRETKEY&sever_type=OP"
-        )
-
-        async with self._get_session().get(
-            url=emp_search_key_url, timeout=self._timeout, raise_for_status=False
-        ) as resp:
-            secret_data = json.loads(
-                await resp.text()
-            )  # this return data as plain/text
-
-        _LOGGER.debug("auth_user_login - secret_data: %s", secret_data)
-        secret_key = secret_data["returnData"]
-
         # get token data
         emp_data = {
             "account_type": account["userIDType"],
@@ -655,7 +669,8 @@ class CoreAsync:
         parse_url = urlparse(V2_EMP_SESS_URL)
         timestamp = datetime.now(timezone.utc).strftime(DATE_FORMAT)
         req_url = f"{parse_url.path}?{urlencode(emp_data)}"
-        signature = self._oauth2_signature(f"{req_url}\n{timestamp}", secret_key)
+        # LG removed the searchKey endpoint (2026); its SPX service now signs the request.
+        signature = await self._emp_signature(login_base_url, f"{req_url}\n{timestamp}")
 
         emp_headers = {
             "lgemp-x-app-key": OAUTH_CLIENT_KEY,
@@ -855,9 +870,8 @@ class Gateway:
                 fragment=None,
             )
         )
-        url_netloc = OAUTH_LOGIN_HOST
-        if url_base_parsed.port:
-            url_netloc += f":{url_base_parsed.port}"
+        # use the account's own regional login host; the US host refuses other countries
+        url_netloc = url_base_parsed.netloc or OAUTH_LOGIN_HOST
 
         redir_param = "callback_url" if use_oauth2 else "redirect_uri"
         state_param = "oauth2State" if use_oauth2 else "state"
