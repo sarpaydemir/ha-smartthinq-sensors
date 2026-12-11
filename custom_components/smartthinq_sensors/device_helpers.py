@@ -307,6 +307,20 @@ class LGETempDevice(LGEBaseDevice):
     """A wrapper to monitor LGE devices that support temperature unit."""
 
     @property
+    def defrost_state(self) -> bool | None:
+        """Return True while the outdoor unit defrosts (raw airState.miscFuncState.extraOp)."""
+        if not (state := self._api.state):
+            return None
+        value = state._data.get("airState.miscFuncState.extraOp")  # noqa: SLF001
+        if value is None:
+            return None
+        try:
+            return int(float(value)) != 0
+        except (TypeError, ValueError):
+            return None
+
+
+    @property
     def temp_unit(self):
         """Return device temperature unit."""
         unit = self._api.device.temperature_unit

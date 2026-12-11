@@ -200,7 +200,17 @@ DEHUMIDIFIER_BINARY_SENSORS: tuple[ThinQBinarySensorEntityDescription, ...] = (
     ),
 )
 
+AC_BINARY_SENSORS: tuple[ThinQBinarySensorEntityDescription, ...] = (
+    ThinQBinarySensorEntityDescription(
+        key="defrost",
+        name="Defrost",
+        icon="mdi:snowflake-melt",
+        value_fn=lambda x: x.defrost_state,
+    ),
+)
+
 BINARY_SENSOR_ENTITIES = {
+    DeviceType.AC: AC_BINARY_SENSORS,
     DeviceType.DEHUMIDIFIER: DEHUMIDIFIER_BINARY_SENSORS,
     DeviceType.RANGE: RANGE_BINARY_SENSORS,
     DeviceType.REFRIGERATOR: REFRIGERATOR_BINARY_SENSORS,
