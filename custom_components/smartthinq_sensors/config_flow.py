@@ -54,6 +54,7 @@ from .const import (
     DOMAIN,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
+    PAUSED_SCAN_INTERVAL,
     __min_ha_version__,
 )
 from .wideq.core_exceptions import AuthenticationError, InvalidCredentialError
@@ -425,7 +426,7 @@ class SmartThinQOptionsFlowHandler(OptionsFlow):
             {
                 vol.Required(CONF_SCAN_INTERVAL, default=current): NumberSelector(
                     NumberSelectorConfig(
-                        min=MIN_SCAN_INTERVAL,
+                        min=PAUSED_SCAN_INTERVAL,
                         max=MAX_SCAN_INTERVAL,
                         step=1,
                         mode=NumberSelectorMode.BOX,

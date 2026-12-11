@@ -13,6 +13,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
+    PAUSED_SCAN_INTERVAL,
 )
 
 
@@ -32,7 +33,7 @@ class SmartThinQScanIntervalNumber(NumberEntity):
     _attr_translation_key = "scan_interval"
     _attr_entity_category = EntityCategory.CONFIG
     _attr_mode = NumberMode.BOX
-    _attr_native_min_value = MIN_SCAN_INTERVAL
+    _attr_native_min_value = PAUSED_SCAN_INTERVAL
     _attr_native_max_value = MAX_SCAN_INTERVAL
     _attr_native_step = 1
     _attr_native_unit_of_measurement = UnitOfTime.SECONDS
@@ -59,8 +60,14 @@ class SmartThinQScanIntervalNumber(NumberEntity):
         )
 
     async def async_set_native_value(self, value: float) -> None:
-        """Persist the new interval; the options listener picks it up live."""
+        """Persist the new interval; the options listener picks it up live.
+
+        0 pauses polling; any other value below the minimum is raised to it.
+        """
+        value = int(value)
+        if PAUSED_SCAN_INTERVAL < value < MIN_SCAN_INTERVAL:
+            value = MIN_SCAN_INTERVAL
         self.hass.config_entries.async_update_entry(
             self._config_entry,
-            options={**self._config_entry.options, CONF_SCAN_INTERVAL: int(value)},
+            options={**self._config_entry.options, CONF_SCAN_INTERVAL: value},
         )

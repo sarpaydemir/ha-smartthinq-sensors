@@ -39,6 +39,7 @@ from .const import (
     CONF_USE_API_V2,
     CONF_USE_HA_SESSION,
     DEFAULT_SCAN_INTERVAL,
+    PAUSED_SCAN_INTERVAL,
     DOMAIN,
     LGE_DEVICES,
     LGE_DISCOVERY_NEW,
@@ -359,17 +360,17 @@ async def _options_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> N
     if domain_data.get(CONF_SCAN_INTERVAL) == new_interval:
         return
     domain_data[CONF_SCAN_INTERVAL] = new_interval
-    delta = timedelta(seconds=new_interval)
+    paused = new_interval == PAUSED_SCAN_INTERVAL
+    delta = None if paused else timedelta(seconds=new_interval)
     for devices in domain_data.get(LGE_DEVICES, {}).values():
         for lge_device in devices:
             if lge_device.coordinator is not None:
                 lge_device.coordinator.update_interval = delta
-                # Reschedule so the new interval takes effect immediately
-                # rather than waiting out the old one.
-                if lge_device.coordinator.data is not None:
-                    lge_device.coordinator.async_set_updated_data(
-                        lge_device.coordinator.data
-                    )
+                if paused:
+                    continue
+                # Refresh now so the new interval takes effect immediately
+                # and the state is fresh after a pause.
+                hass.async_create_task(lge_device.coordinator.async_request_refresh())
     _LOGGER.info("ThinQ scan interval updated to %d seconds", new_interval)
 
 
@@ -510,13 +511,16 @@ class LGEDevice:
         interval = self._hass.data.get(DOMAIN, {}).get(
             CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
         )
+        update_interval = (
+            None if interval == PAUSED_SCAN_INTERVAL else timedelta(seconds=interval)
+        )
         coordinator: DataUpdateCoordinator = DataUpdateCoordinator(
             self._hass,
             _LOGGER,
             name=f"{DOMAIN}-{self._name}",
             update_method=self._async_update,
             # Polling interval. Will only be polled if there are subscribers.
-            update_interval=timedelta(seconds=interval),
+            update_interval=update_interval,
         )
         await coordinator.async_refresh()
         self._coordinator = coordinator
@@ -704,6 +708,8 @@ def start_devices_discovery(
 
     async def _async_discover_devices(_):
         """Discover new devices."""
+        if hass.data[DOMAIN].get(CONF_SCAN_INTERVAL) == PAUSED_SCAN_INTERVAL:
+            return
         _LOGGER.debug("Discovering new devices...")
 
         old_devs = hass.data[DOMAIN][DISCOVERED_DEVICES]

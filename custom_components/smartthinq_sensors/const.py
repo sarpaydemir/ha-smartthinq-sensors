@@ -46,6 +46,7 @@ CONF_SCAN_INTERVAL = "scan_interval"
 DEFAULT_SCAN_INTERVAL = 300
 MIN_SCAN_INTERVAL = 30
 MAX_SCAN_INTERVAL = 3600
+PAUSED_SCAN_INTERVAL = 0  # 0 stops polling and device discovery until set again
 
 CLIENT = "client"
 LGE_DEVICES = "lge_devices"
